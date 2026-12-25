@@ -1,96 +1,91 @@
-# Don't Remove Credit Telegram - @Tushar0125
-import time
+import asyncio
 import math
-import os
-from pyrogram.errors import FloodWait
+import time
 
-class Timer:
-    def __init__(self, time_between=5):
-        self.start_time = time.time()
-        self.time_between = time_between
-
-    def can_send(self):
-        if time.time() > (self.start_time + self.time_between):
-            self.start_time = time.time()
-            return True
-        return False
+from pyrogram import enums
+from pyrogram.errors import FloodWait, MessageNotModified
 
 
-from datetime import datetime,timedelta
-
-def hrb(value, digits= 2, delim= "", postfix=""):
-    """Return a human-readable file size.
-    """
-    if value is None:
-        return None
+def hrb(value: float, digits: int = 2, delim: str = "", postfix: str = "") -> str:
+    """Convert bytes into a human-readable size string."""
+    if not value or value <= 0:
+        return f"0{delim}B{postfix}"
     chosen_unit = "B"
     for unit in ("KiB", "MiB", "GiB", "TiB"):
-        if value > 1000:
+        if value >= 1024:
             value /= 1024
             chosen_unit = unit
         else:
             break
-    return f"{value:.{digits}f}" + delim + chosen_unit + postfix
+    return f"{value:.{digits}f}{delim}{chosen_unit}{postfix}"
 
-def hrt(seconds, precision = 0):
-    """Return a human-readable time delta as a string.
-    """
+
+def hrt(seconds: float, precision: int = 0) -> str:
+    """Convert seconds into a compact human-readable duration string."""
+    if not seconds or seconds < 0:
+        return "0s"
+    total_seconds = int(seconds)
     pieces = []
-    value = timedelta(seconds=seconds)
-    
-
-    if value.days:
-        pieces.append(f"{value.days}d")
-
-    seconds = value.seconds
-
-    if seconds >= 3600:
-        hours = int(seconds / 3600)
-        pieces.append(f"{hours}h")
-        seconds -= hours * 3600
-
-    if seconds >= 60:
-        minutes = int(seconds / 60)
-        pieces.append(f"{minutes}m")
-        seconds -= minutes * 60
-
-    if seconds > 0 or not pieces:
-        pieces.append(f"{seconds}s")
-
-    if not precision:
-        return "".join(pieces)
-
-    return "".join(pieces[:precision])
+    for label, divisor in (("d", 86400), ("h", 3600), ("m", 60), ("s", 1)):
+        if total_seconds >= divisor:
+            amount, total_seconds = divmod(total_seconds, divisor)
+            pieces.append(f"{amount}{label}")
+    if not pieces:
+        return "0s"
+    if precision > 0:
+        return " ".join(pieces[:precision])
+    return " ".join(pieces)
 
 
+class _ProgressTracker:
+    def __init__(self, interval: float = 5.0) -> None:
+        self.interval = interval
+        self.last_update: dict[int, float] = {}
 
-timer = Timer()
+    def should_update(self, message_id: int, done: bool) -> bool:
+        now = time.monotonic()
+        last = self.last_update.get(message_id, 0.0)
+        if done:
+            self.last_update.pop(message_id, None)
+            return True
+        if now - last >= self.interval:
+            if len(self.last_update) > 500:
+                self.last_update.clear()
+            self.last_update[message_id] = now
+            return True
+        return False
 
-async def progress_bar(current, total, reply, start):
-    if timer.can_send():
-        now = time.time()
-        diff = now - start
-        if diff < 1:
-            return
-        else:
-            perc = f"{current * 100 / total:.1f}%"
-            elapsed_time = round(diff)
-            speed = current / elapsed_time
-            remaining_bytes = total - current
-            if speed > 0:
-                eta_seconds = remaining_bytes / speed
-                eta = hrt(eta_seconds, precision=1)
-            else:
-                eta = "-"
-            sp = str(hrb(speed)) + "/s"
-            tot = hrb(total)
-            cur = hrb(current)
-            bar_length = 11
-            completed_length = int(current * bar_length / total)
-            remaining_length = bar_length - completed_length
-            progress_bar = "🟢" * completed_length + "🔴" * remaining_length
-                
-            try:
-                await reply.edit(f'</b>╭──⌯════🌟𝗨𝗣𝗟𝗢𝗔𝗗𝗜𝗡𝗚🌟═════⌯──╮ \n├⚡ {progress_bar}\n ├🚀 𝗦𝗽𝗲𝗲𝗱 ➠ {sp} \n ├📛 𝗣𝗿𝗼𝗴𝗿𝗲𝘀𝘀 ➠ {perc} \n ├📟 𝗟𝗼𝗮𝗱𝗲𝗱 ➠ {cur} \n ├🧲 𝗦𝗶𝘇𝗲 ➠ {tot} \n ├🕑 𝗘𝘁𝗮 ➠ {eta} \n╰─══👨🏻‍💻𝗧𝗨𝗦𝗛𝗔𝗥👨🏻‍💻══─╯\n\n🙂 चलो फिर से अजनबी बन जायें 🙂</b>') 
-            except FloodWait as e:
-                time.sleep(e.x)
+
+_tracker = _ProgressTracker(interval=5.0)
+
+
+async def progress_bar(current: int, total: int, reply, start: float) -> None:
+    """Throttled async Pyrogram upload progress callback."""
+    done = bool(total and current >= total)
+    if not _tracker.should_update(reply.id, done):
+        return
+
+    now = time.monotonic()
+    elapsed = max(now - start, 0.001)
+    speed = current / elapsed
+    pct = (current * 100.0 / total) if total > 0 else 0.0
+
+    filled = min(10, max(0, math.floor(pct / 10)))
+    bar = "█" * filled + "░" * (10 - filled)
+    eta = ((total - current) / speed) if (total > current and speed > 0) else 0.0
+
+    text = (
+        f"<b>📤 Uploading...</b>\n"
+        f"<code>[{bar}] {pct:.1f}%</code>\n"
+        f"<b>Done:</b> <code>{hrb(current)} / {hrb(total)}</code>\n"
+        f"<b>Speed:</b> <code>{hrb(speed)}/s</code>\n"
+        f"<b>ETA:</b> <code>{hrt(eta, precision=2)}</code>"
+    )
+    try:
+        await reply.edit_text(text, parse_mode=enums.ParseMode.HTML)
+    except FloodWait as exc:
+        await asyncio.sleep(exc.value)
+    except MessageNotModified:
+        pass
+    except Exception:
+        pass
