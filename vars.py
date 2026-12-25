@@ -1,8 +1,40 @@
-# Don't Remove Credit Tg - @Tushar0125
-# Ask Doubt on telegram @Tushar0125
+import os
+from dotenv import load_dotenv
 
-from os import environ
+load_dotenv()
 
-API_ID = int(environ.get("API_ID", "22114233")) #Replace with your api id
-API_HASH = environ.get("API_HASH", "d7abcec5c967414fadb1d438fa05ebea") #Replace with your api hash
-BOT_TOKEN = environ.get("BOT_TOKEN", "9151413370:AAFwFgz0jL95T2hcyeWK2CjVC-k5KNqFUpE") #Replace with your bot token
+
+def _parse_int(name: str, default: int = 0) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise ValueError(f"Environment variable {name} must be an integer, got: {raw!r}") from exc
+
+
+def _parse_int_list(raw: str) -> list[int]:
+    ids: list[int] = []
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            ids.append(int(part))
+        except ValueError:
+            continue
+    return ids
+
+
+API_ID = _parse_int("API_ID", 0)
+API_HASH = os.getenv("API_HASH", "").strip()
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+
+OWNER_ID = _parse_int("OWNER_ID", 0)
+SUDO_USERS = _parse_int_list(os.getenv("SUDO_USERS", ""))
+if OWNER_ID and OWNER_ID not in SUDO_USERS:
+    SUDO_USERS.append(OWNER_ID)
+
+AUTH_CHANNELS = _parse_int_list(os.getenv("AUTH_CHANNELS", ""))
+COOKIES_FILE_PATH = os.getenv("COOKIES_FILE_PATH", "youtube_cookies.txt").strip() or "youtube_cookies.txt"
