@@ -1,20 +1,15 @@
-# Don't Remove Credit Tg - @Tushar0125
-# Ask Doubt on telegram @Tushar0125
-
 import logging
 from logging.handlers import RotatingFileHandler
 
 logging.basicConfig(
-    level=logging.ERROR,
-    format=
-    "%(asctime)s - %(levelname)s - %(message)s [%(filename)s:%(lineno)d]",
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(name)s - %(message)s [%(filename)s:%(lineno)d]",
     datefmt="%d-%b-%y %H:%M:%S",
     handlers=[
-        RotatingFileHandler("logs.txt", maxBytes=50000000, backupCount=10),
+        RotatingFileHandler("logs.txt", maxBytes=10_000_000, backupCount=3),
         logging.StreamHandler(),
     ],
 )
 logging.getLogger("pyrogram").setLevel(logging.WARNING)
 
-
-logging = logging.getLogger()
+LOGGER = logging.getLogger("txt_uploader")
